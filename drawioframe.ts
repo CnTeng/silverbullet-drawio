@@ -42,11 +42,11 @@ function postToIframe(message: unknown): void {
 }
 
 async function loadSvg(path: string): Promise<string> {
-  return decodeText((await syscall("space.readFile", path)) as BufferSource);
+  return decodeText((await syscall("space.readDocument", path)) as BufferSource);
 }
 
 async function saveSvg(dataUrl: string): Promise<void> {
-  await syscall("space.writeFile", filePath, decodeSvgExport(dataUrl));
+  await syscall("space.writeDocument", filePath, decodeSvgExport(dataUrl));
 }
 
 async function receive(evt: MessageEvent<string>): Promise<void> {

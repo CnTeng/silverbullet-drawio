@@ -5,10 +5,11 @@ import {
   space,
   system,
 } from "@silverbulletmd/silverbullet/syscalls";
-import type { SlashCompletions } from "@silverbulletmd/silverbullet/type/client";
 import { resolveMarkdownLink } from "@silverbulletmd/silverbullet/lib/resolve";
 import {
+  encodePageURI,
   getPathExtension,
+  isValidPath,
   type Path,
 } from "@silverbulletmd/silverbullet/lib/ref";
 import {
@@ -39,7 +40,7 @@ async function listSvgAttachments(text: string): Promise<string[]> {
 }
 
 function resolveDiagramPath(pageName: string, diagramRef: string): string {
-  return resolveMarkdownLink(pageName, diagramRef);
+  return resolveMarkdownLink(pageName, decodeURI(diagramRef));
 }
 
 async function openDrawIoPanel(diagramPath: string): Promise<void> {
@@ -100,22 +101,29 @@ export async function editDrawioDiagram() {
 
 async function createDiagram(): Promise<void | false> {
   const { from, to, text: selectedText } = await editor.getSelection();
-  let diagramName = await editor.prompt(
-    "Enter a diagram name:",
-    selectedText || "",
+  const currentPath = await editor.getCurrentPath();
+  const defaultPath = resolveMarkdownLink(
+    currentPath,
+    ensureExtension(selectedText || "diagram"),
   );
-  if (!diagramName) return false;
 
-  const pageName = await editor.getCurrentPage();
-  diagramName = ensureExtension(diagramName);
-  const filePath = resolveDiagramPath(pageName, diagramName);
+  let desiredFilePath = await editor.prompt(
+    "Enter a diagram name:",
+    defaultPath,
+  );
+  if (desiredFilePath === undefined) return false;
 
-  if (await fileAlreadyExists(filePath)) {
+  desiredFilePath = desiredFilePath.trim();
+  if (!isValidPath(desiredFilePath)) {
+    await editor.flashNotification("Invalid target filename or path", "error");
     return false;
   }
 
+  const filePath = await confirmDiagramPath(desiredFilePath, currentPath);
+  if (!filePath) return false;
+
   await writeEmptySvgFile(filePath);
-  await insertAttachment(from, to, diagramName, filePath);
+  await insertAttachment(from, to, filePath);
 }
 
 function ensureExtension(name: string): string {
@@ -125,44 +133,56 @@ function ensureExtension(name: string): string {
   return `${name}.${SVG_EXTENSION}`;
 }
 
-async function fileAlreadyExists(filePath: string): Promise<boolean> {
-  if (await space.fileExists(filePath)) {
-    const overwrite = await editor.confirm(
-      "File already exists! Do you want to overwrite?",
+async function confirmDiagramPath(
+  desiredFilePath: string,
+  currentPath: string,
+): Promise<string | undefined> {
+  while (true) {
+    if (!(await space.fileExists(desiredFilePath))) {
+      return desiredFilePath;
+    }
+
+    let confirmedFilePath = await editor.prompt(
+      "A file with that name already exists, keep the same name to replace it, or rename your file",
+      resolveMarkdownLink(currentPath, ensureExtension(desiredFilePath)),
     );
-    return !overwrite;
+    if (confirmedFilePath === undefined) {
+      await editor.flashNotification("Diagram creation cancelled", "info");
+      return undefined;
+    }
+
+    confirmedFilePath = confirmedFilePath.trim();
+    if (!isValidPath(confirmedFilePath)) {
+      await editor.flashNotification(
+        "Invalid target filename or path",
+        "error",
+      );
+      return undefined;
+    }
+
+    if (confirmedFilePath === desiredFilePath) {
+      return desiredFilePath;
+    }
+
+    desiredFilePath = confirmedFilePath;
   }
-  return false;
 }
 
 async function writeEmptySvgFile(filePath: string): Promise<void> {
   const sample = await asset.readAsset(PLUG_NAME, EMPTY_SVG_ASSET);
-  await space.writeFile(filePath, new TextEncoder().encode(atob(sample)));
+  await space.writeDocument(filePath, new TextEncoder().encode(atob(sample)));
 }
 
 async function insertAttachment(
   from: number,
   to: number,
-  name: string,
   filePath: string,
 ): Promise<void> {
-  const link = `![${name}](${name})`;
+  const link = `![${filePath}](${encodePageURI(filePath)})`;
   await editor.replaceRange(from, to, link);
   await openDrawIoPanel(filePath);
 }
 
 export async function createDiagramAsAttachment(): Promise<void | false> {
   return createDiagram();
-}
-
-export function snippetSlashComplete(): SlashCompletions {
-  return {
-    options: [
-      {
-        label: "drawio",
-        detail: "Create a new SVG diagram",
-        invoke: "drawio.createDiagramAsAttachment",
-      },
-    ],
-  };
 }

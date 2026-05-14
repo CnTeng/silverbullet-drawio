@@ -19,8 +19,6 @@ functions:
     command:
       name: "Draw.io: Create SVG diagram"
       requireMode: r
-
-  drawioSlashCommand:
-    path: ./drawio.ts:snippetSlashComplete
-    events:
-      - slash:complete
+    slashCommand:
+      name: "drawio"
+      description: "Create a new SVG diagram"
