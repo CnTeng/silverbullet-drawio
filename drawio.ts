@@ -1,9 +1,21 @@
 import {
   asset,
   editor,
+  markdown,
   space,
   system,
 } from "@silverbulletmd/silverbullet/syscalls";
+import type { SlashCompletions } from "@silverbulletmd/silverbullet/type/client";
+import { resolveMarkdownLink } from "@silverbulletmd/silverbullet/lib/resolve";
+import {
+  getPathExtension,
+  type Path,
+} from "@silverbulletmd/silverbullet/lib/ref";
+import {
+  collectNodesOfType,
+  findNodeOfType,
+  renderToText,
+} from "@silverbulletmd/silverbullet/lib/tree";
 
 const PLUG_NAME = "drawio";
 const DRAWIO_FRAME_ASSET = "dist/assets/drawioframe.js";
@@ -12,28 +24,22 @@ const DEFAULT_EDITOR_URL =
   "https://embed.diagrams.net/?embed=1&spin=1&proto=json&configure=1";
 const SVG_EXTENSION = "svg";
 
-function getFileExtension(filename: string): string {
-  return filename.split(".").pop()?.toLowerCase() ?? "";
-}
-
 async function getEditorUrl(): Promise<string> {
   const userConfig = await system.getConfig("drawio", {});
   return userConfig?.editorUrl ?? DEFAULT_EDITOR_URL;
 }
 
-function listSvgAttachments(text: string): string[] {
-  return Array.from(text.matchAll(/\(([^)]+)\)/g))
-    .map((match) => match[1])
-    .filter((path) => getFileExtension(path) === SVG_EXTENSION);
+async function listSvgAttachments(text: string): Promise<string[]> {
+  const tree = await markdown.parseMarkdown(text);
+  return collectNodesOfType(tree, "Image")
+    .map((imageNode) => findNodeOfType(imageNode, "URL"))
+    .filter((urlNode): urlNode is NonNullable<typeof urlNode> => !!urlNode)
+    .map((urlNode) => renderToText(urlNode))
+    .filter((path) => getPathExtension(path as Path) === SVG_EXTENSION);
 }
 
-function getPageDirectory(pageName: string): string {
-  const lastSlash = pageName.lastIndexOf("/");
-  return lastSlash === -1 ? pageName : pageName.slice(0, lastSlash);
-}
-
-function joinPath(directory: string, fileName: string): string {
-  return `${directory}/${fileName}`;
+function resolveDiagramPath(pageName: string, diagramRef: string): string {
+  return resolveMarkdownLink(pageName, diagramRef);
 }
 
 async function openDrawIoPanel(diagramPath: string): Promise<void> {
@@ -68,48 +74,41 @@ async function openDrawIoPanel(diagramPath: string): Promise<void> {
 export async function editDrawioDiagram() {
   const pageName = await editor.getCurrentPage();
   const text = await editor.getText();
-  const matches = listSvgAttachments(text);
+  const matches = await listSvgAttachments(text);
 
   if (matches.length === 0) {
     editor.flashNotification("No svg diagrams attached to this page!", "error");
     return;
   }
 
-  const selectedDiagram =
-    matches.length === 1
-      ? matches[0]
-      : (
-          await editor.filterBox(
-            "Edit",
-            matches.map((name) => ({ name, description: "" })),
-            "",
-            "",
-          )
-        )?.name;
+  const selectedDiagram = (
+    await editor.filterBox(
+      "Edit",
+      matches.map((name) => ({ name, description: "" })),
+      "",
+      "Select an SVG diagram",
+    )
+  )?.name;
 
   if (!selectedDiagram) {
     await editor.flashNotification("No diagram selected!", "error");
     return;
   }
 
-  await openDrawIoPanel(joinPath(getPageDirectory(pageName), selectedDiagram));
+  await openDrawIoPanel(resolveDiagramPath(pageName, selectedDiagram));
 }
 
 async function createDiagram(): Promise<void | false> {
-  const { from, to } = await editor.getSelection();
-  const text = await editor.getText();
-  const selectedText = text.slice(from, to);
+  const { from, to, text: selectedText } = await editor.getSelection();
   let diagramName = await editor.prompt(
     "Enter a diagram name:",
     selectedText || "",
   );
   if (!diagramName) return false;
 
+  const pageName = await editor.getCurrentPage();
   diagramName = ensureExtension(diagramName);
-  const filePath = joinPath(
-    getPageDirectory(await editor.getCurrentPage()),
-    diagramName,
-  );
+  const filePath = resolveDiagramPath(pageName, diagramName);
 
   if (await fileAlreadyExists(filePath)) {
     return false;
@@ -120,7 +119,7 @@ async function createDiagram(): Promise<void | false> {
 }
 
 function ensureExtension(name: string): string {
-  const ext = getFileExtension(name);
+  const ext = getPathExtension(name as Path);
   if (ext === SVG_EXTENSION) return name;
   editor.flashNotification("No extension provided, svg chosen", "info");
   return `${name}.${SVG_EXTENSION}`;
@@ -154,4 +153,16 @@ async function insertAttachment(
 
 export async function createDiagramAsAttachment(): Promise<void | false> {
   return createDiagram();
+}
+
+export function snippetSlashComplete(): SlashCompletions {
+  return {
+    options: [
+      {
+        label: "drawio",
+        detail: "Create a new SVG diagram",
+        invoke: "drawio.createDiagramAsAttachment",
+      },
+    ],
+  };
 }
