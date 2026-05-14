@@ -1,0 +1,21 @@
+name: drawio
+version: 0.1
+assets:
+  - "assets/sample.svg.base64"
+  - "dist/assets/drawioframe.js"
+imports:
+  - https://get.silverbullet.md/global.plug.json
+requiredPermissions:
+  - fetch
+functions:
+  editdrawio:
+    path: ./drawio.ts:editDrawioDiagram
+    command:
+      name: "Draw.io: Edit diagram"
+      requireMode: r
+
+  createDiagramAsAttachment:
+    path: ./drawio.ts:createDiagramAsAttachment
+    command:
+      name: "Draw.io: Create SVG diagram"
+      requireMode: r

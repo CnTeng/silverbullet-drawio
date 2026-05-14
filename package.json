@@ -1,0 +1,19 @@
+{
+  "name": "silverbullet-drawio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run clean && npm run build:frame && npm run build:plug",
+    "build:frame": "mkdir -p dist/assets && npx esbuild drawioframe.ts --bundle --format=iife --platform=browser --target=es2022 --outfile=dist/assets/drawioframe.js",
+    "build:plug": "npx plug-compile --dist dist drawio.plug.yaml",
+    "build:release": "npm run build && cp PLUG.md dist/PLUG.md",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@silverbulletmd/silverbullet": ">=2.7.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  }
+}
